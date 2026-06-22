@@ -1,0 +1,182 @@
+import { useMemo, useState } from 'react'
+import { Plus, Pencil, Building2 } from 'lucide-react'
+import { useAuth } from '../context/AuthContext'
+import { getCustomers, addCustomer, updateCustomer, getBookings, getDispatches } from '../data/dataService'
+import { enrichBookings } from '../utils/calculations'
+import { formatCurrency, formatDate } from '../utils/formatters'
+import DataTable from '../components/ui/DataTable'
+import GlassCard from '../components/ui/GlassCard'
+import Modal from '../components/ui/Modal'
+import { Field, Input, Button } from '../components/ui/Form'
+import StatCard from '../components/ui/StatCard'
+import { Users, Package, Truck, Hourglass } from 'lucide-react'
+
+const emptyForm = { name: '', mobile: '', city: '', address: '', gst: '' }
+
+export default function Customers() {
+  const { user } = useAuth()
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [modalOpen, setModalOpen] = useState(false)
+  const [editing, setEditing] = useState(null)
+  const [form, setForm] = useState(emptyForm)
+  const [selected, setSelected] = useState(null)
+
+  const enriched = useMemo(() => enrichBookings(getBookings(), getDispatches()), [refreshKey])
+
+  const customers = useMemo(() => {
+    const all = getCustomers()
+    return all.map((c) => {
+      const bookings = enriched.filter((b) => b.customerId === c.id)
+      return {
+        ...c,
+        totalOrders: bookings.length,
+        totalRevenue: bookings.reduce((s, b) => s + b.amount, 0),
+        totalPending: bookings.reduce((s, b) => s + b.pendingQty, 0),
+        totalDispatched: bookings.reduce((s, b) => s + b.dispatchedQty, 0),
+        recentBookings: [...bookings].sort((a, b) => new Date(b.date) - new Date(a.date)).slice(0, 5),
+      }
+    })
+  }, [refreshKey])
+
+  const totals = useMemo(() => ({
+    active: customers.filter((c) => c.totalOrders > 0).length,
+    totalRevenue: customers.reduce((s, c) => s + c.totalRevenue, 0),
+    totalPending: customers.reduce((s, c) => s + c.totalPending, 0),
+  }), [customers])
+
+  function openCreate() { setEditing(null); setForm(emptyForm); setModalOpen(true) }
+  function openEdit(c) { setEditing(c); setForm({ name: c.name, mobile: c.mobile, city: c.city, address: c.address || '', gst: c.gst || '' }); setModalOpen(true) }
+
+  function handleSubmit(e) {
+    e.preventDefault()
+    if (editing) updateCustomer(editing.id, form, user)
+    else addCustomer(form, user)
+    setModalOpen(false)
+    setRefreshKey((k) => k + 1)
+  }
+
+  const columns = [
+    {
+      key: 'name', label: 'Customer',
+      render: (r) => (
+        <button onClick={() => setSelected(r)} className="flex items-center gap-2.5 text-left hover:text-gold-600 transition-colors">
+          <div className="w-8 h-8 rounded-full bg-ink-100 flex items-center justify-center">
+            <Building2 size={14} className="text-ink-400" />
+          </div>
+          <div>
+            <div className="text-sm font-medium text-ink-800">{r.name}</div>
+            <div className="text-[11px] text-ink-400">{r.city}</div>
+          </div>
+        </button>
+      ),
+    },
+    { key: 'mobile', label: 'Mobile', render: (r) => <span className="font-mono text-xs text-ink-600">{r.mobile}</span> },
+    { key: 'gst', label: 'GST No.', render: (r) => <span className="font-mono text-xs text-ink-400">{r.gst || '—'}</span> },
+    { key: 'totalOrders', label: 'Orders', render: (r) => <span className="data-num text-sm">{r.totalOrders}</span> },
+    { key: 'totalRevenue', label: 'Revenue', render: (r) => <span className="data-num text-sm font-medium">{formatCurrency(r.totalRevenue)}</span> },
+    { key: 'totalPending', label: 'Pending Qty', render: (r) => <span className={`data-num text-sm font-semibold ${r.totalPending > 0 ? 'text-amber-600' : 'text-ink-400'}`}>{r.totalPending}</span> },
+    {
+      key: 'actions', label: '', sortable: false,
+      render: (r) => <button onClick={() => openEdit(r)} className="p-1.5 rounded-lg text-ink-400 hover:bg-ink-50 hover:text-ink-700"><Pencil size={14} /></button>,
+    },
+  ]
+
+  return (
+    <div className="space-y-5">
+      <div className="grid grid-cols-2 lg:grid-cols-3 gap-4">
+        <StatCard icon={Users} label="Total Customers" value={customers.length} accent="ink" />
+        <StatCard icon={Package} label="Total Revenue" value={formatCurrency(totals.totalRevenue)} accent="gold" />
+        <StatCard icon={Hourglass} label="Total Pending Qty" value={totals.totalPending} accent="amber" />
+      </div>
+
+      <DataTable
+        columns={columns}
+        rows={customers}
+        searchKeys={['name', 'city', 'mobile', 'gst']}
+        pageSize={10}
+        emptyText="No customers yet — add your first one."
+        toolbar={
+          <Button variant="gold" onClick={openCreate}><Plus size={16} /> Add Customer</Button>
+        }
+      />
+
+      <Modal open={modalOpen} onClose={() => setModalOpen(false)} title={editing ? 'Edit Customer' : 'Add Customer'}>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <Field label="Customer Name">
+            <Input value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder="Mahalaxmi Traders" required />
+          </Field>
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Mobile Number">
+              <Input value={form.mobile} onChange={(e) => setForm({ ...form, mobile: e.target.value })} placeholder="9800000000" />
+            </Field>
+            <Field label="City">
+              <Input value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} placeholder="Bikaner" />
+            </Field>
+          </div>
+          <Field label="Address">
+            <Input value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} placeholder="Station Road, Bikaner" />
+          </Field>
+          <Field label="GST Number">
+            <Input value={form.gst} onChange={(e) => setForm({ ...form, gst: e.target.value })} placeholder="08AAACM1234B1Z5" />
+          </Field>
+          <div className="flex justify-end gap-2 pt-1">
+            <Button type="button" variant="ghost" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button type="submit" variant="primary">{editing ? 'Save Changes' : 'Add Customer'}</Button>
+          </div>
+        </form>
+      </Modal>
+
+      {/* Customer detail panel */}
+      {selected && (
+        <Modal open onClose={() => setSelected(null)} title={selected.name} width="max-w-xl">
+          <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3">
+              <InfoRow label="City" value={selected.city} />
+              <InfoRow label="Mobile" value={selected.mobile} mono />
+              <InfoRow label="GST No." value={selected.gst || '—'} mono />
+              <InfoRow label="Address" value={selected.address || '—'} />
+            </div>
+            <div className="grid grid-cols-3 gap-3">
+              <div className="bg-canvas rounded-xl p-3 text-center">
+                <div className="text-[11px] text-ink-400">Orders</div>
+                <div className="font-mono font-semibold text-ink-900">{selected.totalOrders}</div>
+              </div>
+              <div className="bg-gold-50 rounded-xl p-3 text-center">
+                <div className="text-[11px] text-gold-600">Revenue</div>
+                <div className="font-mono font-semibold text-gold-700">{formatCurrency(selected.totalRevenue)}</div>
+              </div>
+              <div className="bg-amber-50 rounded-xl p-3 text-center">
+                <div className="text-[11px] text-amber-600">Pending</div>
+                <div className="font-mono font-semibold text-amber-700">{selected.totalPending}</div>
+              </div>
+            </div>
+            {selected.recentBookings.length > 0 && (
+              <div>
+                <div className="text-xs font-medium text-ink-500 mb-2">Recent Bookings</div>
+                <div className="space-y-1.5">
+                  {selected.recentBookings.map((b) => (
+                    <div key={b.id} className="flex items-center justify-between text-xs bg-canvas rounded-lg px-3 py-2">
+                      <span className="font-mono text-ink-600">{b.bookingNumber}</span>
+                      <span className="text-ink-500">{b.product}</span>
+                      <span className="text-ink-400">{formatDate(b.date)}</span>
+                      <span className="font-mono font-medium text-ink-800">{formatCurrency(b.amount)}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </Modal>
+      )}
+    </div>
+  )
+}
+
+function InfoRow({ label, value, mono }) {
+  return (
+    <div className="bg-canvas rounded-xl px-3 py-2.5">
+      <div className="text-[10px] text-ink-400">{label}</div>
+      <div className={`text-sm text-ink-800 mt-0.5 ${mono ? 'font-mono' : ''}`}>{value}</div>
+    </div>
+  )
+}

@@ -1,0 +1,149 @@
+# Firebase Setup Guide
+
+The app runs fully on mock data (localStorage) without Firebase.
+When you're ready to connect a real backend, follow these steps.
+
+---
+
+## Step 1 — Create a Firebase Project
+
+1. Go to https://console.firebase.google.com
+2. Click **Add project**, give it a name (e.g. `dispatch-pro-prod`)
+3. Disable Google Analytics if you don't need it
+4. Click **Create project**
+
+---
+
+## Step 2 — Enable Firestore
+
+1. In the Firebase Console sidebar: **Build → Firestore Database**
+2. Click **Create database**
+3. Choose **Start in production mode**
+4. Select a region close to your users (e.g. `asia-south1` for India)
+
+---
+
+## Step 3 — Enable Firebase Auth
+
+1. Sidebar: **Build → Authentication**
+2. **Get started → Email/Password → Enable → Save**
+3. Under **Users**, click **Add user** and create accounts matching your team:
+   - `gopal@yourdomain.com` / `Gopal@4444`
+   - `aayush@yourdomain.com` / `Aayush@4444`
+   - etc.
+4. Note each user's **UID** — you'll need it for Firestore user docs
+
+---
+
+## Step 4 — Register your Web App
+
+1. In Firebase Console: **Project Settings (gear icon) → Your apps**
+2. Click the **`</>`** (Web) icon
+3. Give the app a nickname: `dispatch-pro-web`
+4. Click **Register app**
+5. Copy the `firebaseConfig` object shown
+
+---
+
+## Step 5 — Add Config to the Project
+
+Open `src/firebase/config.js` and replace the placeholder with your values:
+
+```js
+const firebaseConfig = {
+  apiKey: 'AIzaSy...',
+  authDomain: 'dispatch-pro-prod.firebaseapp.com',
+  projectId: 'dispatch-pro-prod',
+  storageBucket: 'dispatch-pro-prod.appspot.com',
+  messagingSenderId: '123456789',
+  appId: '1:123456789:web:abc123',
+}
+```
+
+Use environment variables for production (Netlify):
+```
+VITE_FIREBASE_API_KEY=AIzaSy...
+VITE_FIREBASE_PROJECT_ID=dispatch-pro-prod
+```
+
+Then in `config.js`:
+```js
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  // ...
+}
+```
+
+---
+
+## Step 6 — Swap dataService.js functions
+
+Each function in `src/data/dataService.js` has an inline comment showing
+its Firestore equivalent. For example, replace `getBookings()`:
+
+```js
+// BEFORE (localStorage)
+export function getBookings() {
+  return load(KEYS.bookings, [])
+}
+
+// AFTER (Firestore)
+import { getDocs, collection } from 'firebase/firestore'
+import { db } from '../firebase/config'
+
+export async function getBookings() {
+  const snap = await getDocs(collection(db, 'bookings'))
+  return snap.docs.map(d => ({ id: d.id, ...d.data() }))
+}
+```
+
+Note: switching to Firestore makes all functions async.
+You'll need to add `await` at each call site in pages.
+
+---
+
+## Step 7 — Swap AuthContext.jsx
+
+Replace the mock login with Firebase Auth:
+
+```js
+import { signInWithEmailAndPassword, signOut } from 'firebase/auth'
+import { auth } from '../firebase/config'
+
+async function login(email, password) {
+  try {
+    const cred = await signInWithEmailAndPassword(auth, email, password)
+    // fetch user role from Firestore users/{uid}
+    return { ok: true }
+  } catch (err) {
+    return { ok: false, error: err.message }
+  }
+}
+
+function logout() {
+  signOut(auth)
+}
+```
+
+---
+
+## Step 8 — Set Security Rules
+
+Paste the rules from `docs/FIRESTORE_SCHEMA.md` into
+**Firestore → Rules** in the Firebase Console.
+
+---
+
+## Step 9 — Seed Initial Data (optional)
+
+Run the seed script once to populate Firestore with the same demo data
+that the localStorage version uses:
+
+```bash
+# Temporary Node script to batch-write seed data
+node scripts/seed-firestore.js
+```
+
+(Create this script by importing `seedBookings`, `seedCustomers`, etc. from
+`src/data/mockData.js` and writing them via `addDoc` in a loop.)

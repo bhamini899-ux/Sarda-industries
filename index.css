@@ -1,0 +1,20 @@
+const STYLES = {
+  Pending: 'bg-amber-50 text-amber-600 border-amber-100',
+  Processing: 'bg-ink-100 text-ink-600 border-ink-200',
+  Dispatched: 'bg-gold-50 text-gold-600 border-gold-100',
+  Completed: 'bg-teal-50 text-teal-600 border-teal-100',
+  Low: 'bg-ink-50 text-ink-400 border-ink-100',
+  Normal: 'bg-ink-100 text-ink-600 border-ink-200',
+  High: 'bg-danger-50 text-danger-500 border-danger-50',
+  active: 'bg-teal-50 text-teal-600 border-teal-100',
+  inactive: 'bg-ink-50 text-ink-400 border-ink-100',
+}
+
+export default function Badge({ children, tone }) {
+  const style = STYLES[tone] || STYLES[children] || 'bg-ink-50 text-ink-500 border-ink-100'
+  return (
+    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${style}`}>
+      {children}
+    </span>
+  )
+}
